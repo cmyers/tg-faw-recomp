@@ -91,9 +91,13 @@ jobs:
             TopGunFireAtWill-*.exe
             SHA256SUMS.txt
 
+  sources:
+    if: startsWith(github.ref, 'refs/tags/')
+    uses: ./.github/workflows/compiler-sources.yml
+
   draft-release:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: installer
+    needs: [installer, sources]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -103,6 +107,9 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: installer
+      - uses: actions/download-artifact@v8
+        with:
+          name: compiler-sources
       # a public record that this file was built here from this commit
       - uses: actions/attest-build-provenance@v4
         with:
@@ -110,4 +117,7 @@ jobs:
       - name: Draft the Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --title "$GITHUB_REF_NAME" --notes "" TopGunFireAtWill-*.exe SHA256SUMS.txt
+        run: |
+          mv compiler-sources.zip "compiler-sources-$GITHUB_REF_NAME.zip"
+          sha256sum "compiler-sources-$GITHUB_REF_NAME.zip" >> SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --title "$GITHUB_REF_NAME" --notes "" TopGunFireAtWill-*.exe "compiler-sources-$GITHUB_REF_NAME.zip" SHA256SUMS.txt
