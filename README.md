@@ -61,8 +61,7 @@ with them, and the source code of the exact versions shipped is attached to each
 
 ## AI assistance
 
-This project was implemented with Claude, an AI assistant made by Anthropic. Claude wrote much of
-the code and documentation, under the author's direction and testing.
+For full disclosure I used Claude to help me implement this, the end product is a result of hours of testing and tweaking.
 
 ## Licence
 
