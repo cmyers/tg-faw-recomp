@@ -1,0 +1,178 @@
+# Fixes the recompiler builds into the game code.
+# Addresses are unshifted, for v1.0 and v1.1. The C functions live in rt/fixes.c.
+#
+#   before  V10 V11 FUNC         call FUNC, then run the instruction at that address
+#   replace V10 V11 FUNC N       the function starting there is FUNC; it returns with RET N
+#   call    V10 V11 FUNC         FUNC replaces the (CALL) instruction at that address
+#   guard   V10 V11 FUNC N       at a function start: if FUNC() returns non-zero the function returns at once (RET N)
+#   ccall   V10 V11 FUNC         a CALL there becomes FUNC(target, return address), which may make the call or not
+#   jmp8    V10 V11              a short conditional jump there becomes an unconditional one
+#   movimm  V10 V11 VALUE        "mov eax,[mem]" there becomes "mov eax,VALUE"
+#   (a V11 address of 0 leaves that build alone)
+#
+# kind     v1.0     v1.1     what
+before     61914    61ca4    movie_frame_pace     # FVF chunk handler: pace movie frames
+before     8b0d1    8b4b1    movie_blit           # MOVIE=HI16 DPIX=ON: copy of the decoded 320x200 frame to the screen (video.c keeps it)
+replace    a7a1c    a7e24    kbd_stick 4          # keyboard stick at a fixed rate
+call       8ec10    8eff0    sim_clock            # frame timer's time-of-day call: 1/10000 s clock
+before     50e93    51093    camera_zoom_rate     # outside-view zoom (I/O): by frame time, not per frame
+guard      5866a    58872    music_resume_guard 0 # music resume: skipped while the music still plays (pause); else on a free SOS sample
+# effects volume 0 mutes instead of stopping every effect (the engine never restarted)
+jmp8       5ed89    5f111
+# volume sliders: the level was scaled by the master volume twice (start-up uses level * 0xCCC)
+movimm     5ed3e    5f0c6    0x7ff8
+movimm     5ee5d    5f1e5    0x7ff8
+movimm     5eebf    5f247    0x7ff8
+movimm     5ef2b    5f2b3    0x7ff8
+movimm     5efc6    5f34e    0x7ff8
+movimm     5f020    5f3a8    0x7ff8
+movimm     5f0a7    5f42f    0x7ff8
+# Pause (P): the sim's pause sound routine (v1.0 0x27cfc) killed the radio voice, stopped the
+# music and every effect, and on resume (0x27d70) restarted the music from a later point and the
+# looping sounds afresh: voices were lost and music skipped. For P (0x1810ff set) the sound card
+# is now frozen while paused and those stop/restart calls are skipped, so every sound carries on
+# from where it was. The in-flight menu (Esc) shares these routines but keeps its sound working
+# (clicks, volume sliders), so for it the calls run as before. (The master volume mute/restore and
+# the rest of pause/resume are left as they are.)
+before     27cfc    27ee8    sound_pause_begin    # freeze for P; for the menu, carry on as before
+ccall      27d00    27eec    sound_pause_voice    # stop and forget the radio voice: never (the mission then waited for it for ever)
+ccall      27d11    27efd    sound_pause_call     # stop a special effect
+ccall      27d3d    27f29    sound_pause_call     # stop effect slot (loop over 32)
+ccall      27d48    27f34    sound_pause_call     # stop all voices
+ccall      27d5b    27f47    sound_pause_call     # stop a warning tone
+ccall      27d60    27f4c    sound_pause_music    # stop the music: never (resuming it on another sample number lost the right channel)
+before     27daf    27f9b    sound_unfreeze       # resume, after the master volume is restored
+ccall      27e6e    2805a    sound_pause_call     # restart looping sounds (engine etc.)
+ccall      27eb2    2809e    sound_pause_call
+ccall      27eef    280db    sound_pause_call
+ccall      27f2c    28118    sound_pause_call
+ccall      27f69    28155    sound_pause_call
+before     27f6e    2815a    sound_resume_end     # end of the resume routine
+# The in-flight menu stopped the music as it opened, and on closing it often found its sample number
+# taken (by the engine, a click or the radio voice). The music
+# now keeps playing (at the menu's muted master volume), so it keeps its number.
+ccall      237f3    23927    sound_menu_music     # in-flight menu: was "stop the music"
+ccall      2382b    2395f    sound_menu_music     # in-flight menu (other page): was "stop the music"
+# The music slider at OFF cleared the music flag before calling stop-music, which then did nothing:
+# the music went on repeating its last piece.
+ccall      5ee4a    5f1d2    sound_music_off      # music slider to OFF: stop the music, then clear the flag
+# The radio voice talked on (unheard) under the in-flight menu; it now pauses and carries on after.
+ccall      2383a    2396e    sound_menu_voice     # the in-flight menu: the radio voice is held while it runs
+guard      5cb56    5cd5d    voice_hold_guard 0   # radio voice stream service: idle while the voice is held
+# debugging (TG_DEBUG_VOICES): log the callers of the SOS stop- and start-sample functions
+before     cbc7c    cc0bc    debug_sos_stop
+before     cbd31    cc171    debug_sos_start
+# Setup -> JOYSTICK opens the runtime's controller screen (rt/overlay.c); 0x89370 finds UIROOMS.DAT action EAX
+before     89370    89754    ui_action
+
+# Fixes from the official 1.1 update, ported to 1.0 (v1.1 address 0: 1.1 already has them).
+# "The sound volume level no longer jumps when you zoom all the way out in an outside view": the
+# engine volume falls with the camera distance as 1.25 - (d - near) / (far - near), but with the
+# longer outside-view zoom of LARGEOBJ=YES (0x1810c9, the default; far limit x1.5) it went below
+# zero and wrapped to loud. 1.1 scales the distance by 2/3 in that case.
+before     2718c    0        zoom_volume_v11      # outside-view engine volume (new sound), after the camera distance is computed
+before     2734d    0        zoom_volume_v11b     # the same (volume change only)
+before     27896    0        zoom_volume_v11c     # the same, every frame (0x27404)
+# "Fuel usage is modeled more accurately": 1.1's fuel function (v1.1 0x2fd78) in place of 1.0's.
+replace    2fb68    0        fuel_v11 0           # fuel burn by the engine's level; tanks drawn down properly
+# "It is now easier to dodge missiles if you are playing at the Novice Enemies level"
+before     29dad    0        novice_missiles_v11  # end of the NOVICEENEMIES branch of the missile settings (0x29d38)
+# "The Master Volume level will be set correctly in your TOPGUN.INI file": never MASTER_VOLUME=0
+before     2023d    0        master_volume_ini_v11 # settings writer (0x201c8), pushing the MASTER_VOLUME value
+# Widescreen (tgvm.ini widescreen=on; rt/wide.c). Every hook does nothing at 640x480.
+pitch      110000   110000   0x5100               # object 3 blitters: ES: rows at +640 follow the real width (rt_pitch)
+before     7f03e    7f3ce    wide_ui_width        # end of the menu screen setup: menus stay 640 wide
+before     b138b    b17db    wide_alloc_screen    # screen buffer reserved at start (640x490)
+before     b13e6    b1836    wide_alloc_big       # 640x480x4 buffer reserved at start
+before     51cdc    51edc    wide_view            # view setup: 3D views span the width, PIP views move to the centre
+before     23692    237c6    wide_view_done       # (the same at game speed x2/x3: frames there are drawn at 0x23688/0x23692)
+before     23712    23846    wide_2d_begin        # cockpit 2D parts and PIP (0x557bc / 0x4c364): drawn every step, also the x3 steps without a 3D scene
+before     235ce    23702    wide_view_done       # the 3D scene is drawn (0x4b974), the 2D parts follow (0x4b5ec): they land on the centred cockpit
+before     b4ea8    b52f8    wide_present         # frame presented: buffer pointer back
+guard      66920    66cb0    wide_cockpit 0       # cockpit picture placed row by row in the middle
+guard      668b0    66c40    wide_panel 0         # cockpit lower panel (looking down) placed row by row in the middle
+guard      4a314    4a534    wide_map 0           # in-flight map picture into the centred area
+pitchimm   4a236    4a456                         # map markers: row = y * 640
+pitchimm   4a24b    4a46b
+pitchimm   4a2e8    4a508
+pitchimm   662ee    6667e                         # direction arrows (0x661a4, 0x719a8): the drawing area row length
+pitchimm   71a63    71df3
+before     b24cc    b291c    wide_view_start      # 3D view setup starts: which view (cockpit, padlock, outside...)
+before     53c90    53e90    wide_bar_begin       # outside views' information bar: drawn in the centred area
+before     54378    54578    wide_bar_end
+before     53d38    53f38    wide_bar_copy        # its picture row by row
+before     b1446    b1896    wide_alloc_turn      # square buffer for the turned 3D scene, reserved at start
+guard      63aa0    63e30    wide_cockpit_runs 0  # cockpit picture's run table: rows of 640, a table big enough (it overran onto 0x17d248)
+# HUD routine 0x69f04 (also draws the altimeter box lines looking down): rows as y*5 << 7 and 35-row steps
+before     6aad1    6ae61    wide_rows_eax        # just after each "shl reg,7" of y*5
+before     6acc6    6b056    wide_rows_eax
+before     6aed5    6b265    wide_rows_eax
+before     6b147    6b4d7    wide_rows_eax
+before     6b172    6b502    wide_rows_eax
+before     6b396    6b726    wide_rows_eax
+pitchimm   6aecc    6b25c
+pitchimm   6b0bb    6b44b
+pitchimm   6b371    6b701
+pitchimm   6b580    6b910
+# HUD-only view's box clear (0x6b625): row y*5 << 7, then +640 per row
+before     6b63c    6b9cc    wide_rows_edx
+pitchimm   6b651    6b9e1
+pitchimm   6b662    6b9f2
+pitchimm   6b673    6ba03
+pitchimm   6b684    6ba14
+pitchimm   6b695    6ba25
+pitchimm   6b6a6    6ba36
+before     b2720    b2b70    wide_view_sizes      # 3D view size for the frame: held to its buffer (logged; a crash after the in-flight menu)
+# The terrain's two column tables hold 1024 columns (heights 0x2632c0, column pointers 0x265c00, 4 bytes
+# each); a wide view's turned square banked near 45 degrees is wider (cockpit 1072, looking down 1168),
+# and the extra columns ran over the variables behind them: a broken column pointer, and the sky fill
+# crashed the game. Both move to the top of guest memory (free: the DPMI heap stops 1 MB short) with
+# room for 4096 columns. They are rebuilt every frame.
+remap      2632c0   2632b0   0xffc  0x7ff0000   # (not 0x2642bc: that is the next table's [i-1])
+remap      265c00   265bf0   0x1000 0x7ff4000
+before     855e4    85974    wide_menu_begin      # a menu run from the game: centred from its start (the pointer can show before the first action)
+before     6be42    6c1d2    wide_hud_proj_begin  # HUD target markers: the projection's output
+before     6be49    6c1d9    wide_hud_proj_end    # x taken back by the centring offset while the buffer is centred
+before     c0e0c    c124c    wide_fov_angle       # projection setup (EAX = the view's angle): widescreen keeps the 4:3 focal length
+# The terrain (rt/terrain.c): terrain_fix (banked width) and terrain=smooth
+before     b2765    b2bb5    terrain_view_setup   # 3D view setup, after the turned square's width ratio 0x23ca48: the terrain's angle from its tangent; smooth: 1-pixel columns
+before     c94f0    c9930    terrain_frame        # a view's terrain starts
+guard      ca4e4    ca924    terrain_row 0        # terrain row, 1-pixel columns: smooth version
+guard      ca910    cad50    terrain_row_haze 0   # the same with haze
+before     b2a7c    b2ecc    terrain_view_done    # end of the 3D view setup, after the turn 0xc2b74: terrain_color follows the pixels to the screen
+before     23789    238bd    terrain_shown        # after the frame's present (0xb4ea8): the video memory holds it (terrain_color)
+before     b465b    b4aab    terrain_shown        # (the other present call)
+# The cloud layer (rt/terrain.c, tgvm.ini clouds): each row routine records its row (EAX, EDX texture point; EBX, ECX step; [ESP+4] first pixel)
+before     c3bf4    c4034    cloud_row0           # 1 pixel a step
+before     c3c68    c40a8    cloud_row1           # 2 pixels a step
+before     c3cf4    c4134    cloud_row2           # 4 pixels a step
+before     c3d84    c41c4    cloud_row0h          # the same through the haze table
+before     c3e18    c4258    cloud_row1h
+before     c3eb4    c42f4    cloud_row2h
+# Just above the layer (rt/terrain.c t_cloud_row tr): the translucent row routines, blended over the flat ground (same registers)
+before     c3f64    c43a4    cloud_trow0          # 1 pixel a step
+before     c4030    c4470    cloud_trow1          # 2 pixels a step
+before     c4100    c4540    cloud_trow2          # 4 pixels a step
+before     c41cc    c460c    cloud_trow0h         # the same through the haze table
+before     c42b0    c46f0    cloud_trow1h
+before     c4388    c47c8    cloud_trow2h
+# Near the layer the game fogs the finished 3D view through a table (0xc2824 -> 0xc297c, EAX the table): the recorded pixels follow (rt/terrain.c)
+before     c297c    c2dbc    terrain_view_remap
+# The game's column drawers (rows that leave the map; the sky fill is told apart by its colour): marked for the GPU (rt/terrain.c t_column)
+before     caa38    cae78    terrain_row_out      # rows that leave the map: recorded for the camera fit
+before     caccc    cb10c    terrain_row_out_haze
+# The sea missions' flat ground (rt/terrain.c t_flat_row): its row routines (1, 2, 4 pixels a step; in the map / leaving it)
+before     c33d4    c3814    terrain_flat0
+before     c3440    c3880    terrain_flat1
+before     c34b4    c38f4    terrain_flat2
+before     c36d8    c3b18    terrain_flat0o
+before     c37b0    c3bf0    terrain_flat1o
+before     c3874    c3cb4    terrain_flat2o
+before     c3534    c3974    terrain_flat0h
+before     c35c0    c3a00    terrain_flat1h
+before     c3650    c3a90    terrain_flat2h
+before     c3948    c3d88    terrain_flat0oh
+before     c3a24    c3e64    terrain_flat1oh
+before     c3b04    c3f44    terrain_flat2oh
+before     c32b0    c36f0    terrain_column
+before     c3334    c3774    terrain_column_haze

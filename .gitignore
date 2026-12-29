@@ -1,0 +1,19 @@
+# Source only. The game files, built programs, settings and test output live outside this
+# folder; these rules are a safety net.
+*.exe
+*.EXE
+*.iso
+*.zip
+*.ovl
+*.OVL
+*.elf
+*.log
+*.wav
+*.ppm
+*.png
+*.bak
+*.ini
+__pycache__/
+
+# the reference card is the publisher's, never part of the repository
+*.pdf

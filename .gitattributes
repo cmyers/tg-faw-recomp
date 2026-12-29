@@ -1,0 +1,4 @@
+* text=auto
+# run inside WSL: keep Unix line endings whatever core.autocrlf says
+*.sh text eol=lf
+*.py text eol=lf
