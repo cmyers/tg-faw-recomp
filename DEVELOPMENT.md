@@ -31,9 +31,13 @@ from PowerShell (Git Bash mangles `/mnt` paths).
   topgun.def, gcc/, tcc/).
 - Installer: `ISCC.exe recomp\installer\topgun_rc.iss` (Inno Setup 7), then delete `tgrc_dist\`.
   Run `recomp\regress\instsmoke.ps1` before every installer.
+- Zip version (no installer): `bash recomp/build_zip.sh tgrc_dist OUTDIR`. The player copies CD 1 into
+  `game\` and CD 2 into `game\CD2\` by hand; when `game\REL586.EXE` is missing, topgun.exe starts
+  `tgsetup.exe /prepare`, which unpacks CD 1's INSTALL.RES, writes TOPGUN.INI and builds game.dll.
+  Test: `recomp\regress\zipcheck.ps1`.
 - On GitHub: `.github/workflows/installer.yml` does all of the above on every push, with fixed
-  versions of WinLibs, TinyCC and Inno Setup, and keeps the installer as the run's `installer`
-  artifact. No game files are on GitHub, so the regression tests still run locally.
+  versions of WinLibs, TinyCC and Inno Setup, and keeps the installer and the zip as
+  the run's `installer` and `zip` artifacts. No game files are on GitHub, so the regression tests still run locally.
 - Release: raise `AppVersion` in `recomp/installer/topgun_rc.iss` on main, then on GitHub choose
   Actions > Installer > Run workflow and enter that version. This makes a draft Release with the
   installer, a build attestation and the bundled compilers' source code (`recomp/compiler_sources.sh`,

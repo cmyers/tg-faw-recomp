@@ -5,6 +5,8 @@
  *   tgsetup.exe /install CD1 [CD2] [/patch TGV11.EXE]   copy the game from the player's CDs, then /compile
  *   tgsetup.exe /patch TGV11.EXE                        apply the player's 1.1 update, then /compile
  *   tgsetup.exe /cd2                                    add CD 2 to an installed game
+ *   tgsetup.exe /prepare                                the zip version: the discs' files were copied into game\ and
+ *                                                       game\CD2 by hand; unpack them, then /compile
  *   tgsetup.exe /compile [GAMEDIR]                      recompile GAMEDIR\REL586.EXE into game.dll
  *
  * Copying (setup.c), the 1.1 update (dosrun.c with the rmcpu.c real-mode interpreter) and the
@@ -229,6 +231,14 @@ int main(int argc, char **argv) {
         snprintf(ep, sizeof ep, "TG_SETUP_PATCH=%s", argv[argc - 1]); _putenv(ep); argc -= 2; had_patch = 1; }
     if (argc >= 2 && !_stricmp(argv[1], "/compile")) {
         if (argc >= 3) snprintf(gamedir, sizeof gamedir, "%s", argv[2]);
+        int rc = compile_game(gamedir);
+        if (rc && !getenv("TG_HEADLESS")) MessageBoxA(NULL, "The game could not be prepared for this PC. The details are in tgsetup.log next to the program.",
+                                                        setup_title, MB_OK | MB_ICONERROR);
+        return rc;
+    }
+    if (argc == 2 && !_stricmp(argv[1], "/prepare")) {
+        if (!setup_copied_discs(gamedir, app_dir)) return 1;
+        menu_exit_fix(gamedir);
         int rc = compile_game(gamedir);
         if (rc && !getenv("TG_HEADLESS")) MessageBoxA(NULL, "The game could not be prepared for this PC. The details are in tgsetup.log next to the program.",
                                                         setup_title, MB_OK | MB_ICONERROR);

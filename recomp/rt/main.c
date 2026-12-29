@@ -100,6 +100,7 @@ static void settings_start(void) {
     fps_cap = cfg.fps_cap; if (fps_cap > 0) target_fps = fps_cap;
     target_fps = env_num(ENV_FPS, target_fps);
 }
+static char default_gamedir[1024];                 /* game\ next to the program */
 /* the game's EXE (REL586.EXE or TG_EXE) into guest memory, with game.dll for TG_DLL builds;
  * returns the entry point and the initial stack */
 static uint32_t game_load(uint32_t *init_esp) {
@@ -109,6 +110,7 @@ static uint32_t game_load(uint32_t *init_esp) {
     ci_fix(exe);
 #endif
 #ifdef TG_DLL
+    if (gamedir == default_gamedir && !env_on(ENV_EXE)) game_prepare(exe);
     game_dll_load(exe);
 #endif
     uint32_t entry = load_le(exe, init_esp);
@@ -144,13 +146,12 @@ static void dos_start(uint32_t init_esp) {
 }
 
 int main(int argc, char **argv) {
-    static char defdir[1024];
     env_init();
     headless = env_on(ENV_HEADLESS);
     host_start();
     log_open();
     if (argc >= 2) gamedir = argv[1];
-    else { snprintf(defdir, sizeof defdir, "%s" PSEP "game", data_dir); gamedir = defdir; }
+    else { snprintf(default_gamedir, sizeof default_gamedir, "%s" PSEP "game", data_dir); gamedir = default_gamedir; }
     guest_memory();
     t0 = now_s(); rt_perf_start();
     settings_start();

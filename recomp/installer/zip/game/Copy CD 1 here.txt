@@ -1,0 +1,1 @@
+Copy everything on CD 1 into this folder. CD 2 goes into the CD2 folder. See START.txt.

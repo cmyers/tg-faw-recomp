@@ -48,6 +48,25 @@ static int game_dll_try(const char *dll, uint32_t size, uint32_t crc) {
     tg_nmodules = *nm;
     return 1;
 }
+/* tgsetup.exe next to the program; its exit code */
+static DWORD run_tgsetup(const char *args) {
+    char cmd[2400]; snprintf(cmd, sizeof cmd, "\"%s\\tgsetup.exe\" %s", data_dir, args);
+    lg("tgsetup: %s\n", cmd);
+    STARTUPINFOA si; memset(&si, 0, sizeof si); si.cb = sizeof si; PROCESS_INFORMATION pi;
+    if (!CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) die("cannot start tgsetup.exe\n");
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    DWORD code = 1;
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+    return code;
+}
+/* the first start of the zip version: the discs' files are in the game folder as they were copied
+ * (or nothing is yet). tgsetup.exe unpacks and compiles the game, or tells the player what to copy. */
+void game_prepare(const char *exe) {
+    if (GetFileAttributesA(exe) != INVALID_FILE_ATTRIBUTES) return;
+    if (run_tgsetup("/prepare")) { lg("the game is not ready (see tgsetup.log)\n"); exit(3); }
+}
 /* game.dll next to the program (TG_GAME_DLL names another); missing, or made from another
  * REL586.EXE (the 1.1 update applied since): tgsetup.exe recompiles the player's REL586.EXE first */
 void game_dll_load(const char *exe) {
@@ -59,16 +78,8 @@ void game_dll_load(const char *exe) {
     if (env_on(ENV_GAME_DLL)) snprintf(dll, sizeof dll, "%s", env_str(ENV_GAME_DLL));
     if (game_dll_try(dll, (uint32_t)n, crc)) return;
     if (env_on(ENV_GAME_DLL)) die("%s does not fit %s\n", dll, exe);
-    char cmd[2400]; snprintf(cmd, sizeof cmd, "\"%s\\tgsetup.exe\" /compile \"%s\"", data_dir, gamedir);
-    lg("game.dll: building it: %s\n", cmd);
-    STARTUPINFOA si; memset(&si, 0, sizeof si); si.cb = sizeof si; PROCESS_INFORMATION pi;
-    if (!CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) die("cannot start tgsetup.exe to build game.dll\n");
-    WaitForSingleObject(pi.hProcess, INFINITE);
-    DWORD code = 1;
-    GetExitCodeProcess(pi.hProcess, &code);
-    CloseHandle(pi.hProcess);
-    CloseHandle(pi.hThread);
-    if (code || !game_dll_try(dll, (uint32_t)n, crc)) die("The game's code could not be built for this REL586.EXE (see tgsetup.log).\n");
+    char args[1200]; snprintf(args, sizeof args, "/compile \"%s\"", gamedir);
+    if (run_tgsetup(args) || !game_dll_try(dll, (uint32_t)n, crc)) die("The game's code could not be built for this REL586.EXE (see tgsetup.log).\n");
 }
 #endif
 uint32_t load_le(const char *path, uint32_t *esp_out) {

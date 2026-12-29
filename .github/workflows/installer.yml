@@ -44,7 +44,7 @@ jobs:
       - name: Install the compilers
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends ca-certificates curl gcc git libc6-dev mingw-w64-x86-64-dev gcc-mingw-w64-x86-64-win32 unzip
+          apt-get install -y --no-install-recommends ca-certificates curl gcc git libc6-dev mingw-w64-x86-64-dev gcc-mingw-w64-x86-64-win32 unzip zip
       - uses: actions/checkout@v7
         with:
           path: source
@@ -67,6 +67,26 @@ jobs:
           name: tgrc_dist
           path: tgrc_dist
           retention-days: 7
+      - name: Build the zip version
+        run: bash source/recomp/build_zip.sh tgrc_dist zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: zip
+          path: zip/TopGunFireAtWill-Recompiled-*.zip
+          compression-level: 0
+
+  zip-check:
+    needs: programs
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: zip
+          path: zip
+      - name: Try the zip version with made-up discs
+        shell: pwsh
+        run: ./recomp/regress/zipcheck.ps1 -Zip (Get-Item zip/*.zip)
 
   installer:
     needs: programs
@@ -115,7 +135,7 @@ jobs:
 
   draft-release:
     if: inputs.version != ''
-    needs: [installer, sources]
+    needs: [installer, zip-check, sources]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -131,10 +151,15 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: compiler-sources
+      - uses: actions/download-artifact@v8
+        with:
+          name: zip
       # a public record that this file was built here from this commit
       - uses: actions/attest-build-provenance@v4
         with:
-          subject-path: TopGunFireAtWill-*.exe
+          subject-path: |
+            TopGunFireAtWill-*.exe
+            TopGunFireAtWill-*.zip
       - name: Draft the Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -142,5 +167,5 @@ jobs:
         run: |
           mv compiler-sources.zip "compiler-sources-$VERSION.zip"
           sed -i "s/\r$//" SHA256SUMS.txt
-          sha256sum "compiler-sources-$VERSION.zip" >> SHA256SUMS.txt
-          bash source/recomp/draft_release.sh make "$VERSION" TopGunFireAtWill-*.exe "compiler-sources-$VERSION.zip" SHA256SUMS.txt
+          sha256sum "TopGunFireAtWill-Recompiled-$VERSION.zip" "compiler-sources-$VERSION.zip" >> SHA256SUMS.txt
+          bash source/recomp/draft_release.sh make "$VERSION" TopGunFireAtWill-*.exe TopGunFireAtWill-*.zip "compiler-sources-$VERSION.zip" SHA256SUMS.txt

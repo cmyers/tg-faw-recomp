@@ -1,0 +1,29 @@
+Top Gun: Fire at Will (1996) for Windows 10 and 11, recompiled - zip version
+============================================================================
+
+Nothing to install, but the game itself is not included: its files come from your own CDs.
+You need about 1.5 GB of free space.
+
+1. Unzip everything into a folder you can write to, such as C:\Games. Not Program Files, and
+   don't start it from inside the zip.
+2. Copy everything on CD 1 into the "game" folder.
+3. Copy everything on CD 2 into the "CD2" folder inside "game". Keep the two apart: some files
+   have the same name on both discs.
+   (Disc images: double-click the .iso in Windows to open it like a disc.)
+4. Start topgun.exe. The first time, it unpacks the game and prepares it for this PC, which
+   takes a minute or two. After that it starts straight away.
+
+It should look like this:
+
+    topgun.exe
+    game\DISK.ID, INSTALL.RES, ... (everything from CD 1)
+    game\CD2\DISK.ID, ...          (everything from CD 2)
+
+- Version 1.1 update (optional): put your TGV11.EXE next to topgun.exe before the first start.
+- CD 2 can be added later: just copy it into game\CD2.
+- To move or back up the game, copy the whole folder. To remove it, delete the folder; your
+  saved games are in "game".
+- If something goes wrong, the details are in tgsetup.log and tgrc.log.
+
+Controls and settings are in README.txt. The parts of it about setup and the Start menu are for
+the version with an installer.

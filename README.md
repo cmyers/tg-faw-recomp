@@ -45,8 +45,9 @@ All build scripts run in WSL (Ubuntu) with gcc and MinGW-w64 installed. See
   `tgrc.exe` and the files that go with them; `build_gcc.sh` and `build_tcc.sh` prepare the
   bundled compilers.
 - Installer: `ISCC.exe recomp\installer\topgun_rc.iss` (needs Inno Setup).
+- Zip version, without an installer: `bash recomp/build_zip.sh DIST OUTDIR`.
 
-GitHub Actions builds the installer from this source on every push
+GitHub Actions builds both from this source on every push
 ([installer.yml](.github/workflows/installer.yml)).
 
 ## Settings

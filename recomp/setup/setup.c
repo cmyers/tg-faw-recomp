@@ -119,6 +119,14 @@ static int sibling_image(const char *img, int disc, char *out, size_t osz) {
     return found;
 }
 
+/* the disc a folder's files come from: 1, 2, or 0 when there is no DISK.ID ("DISK 1" / "DISK 2") */
+static int disc_of(const char *dir) {
+    char id[MAX_PATH]; snprintf(id, sizeof id, "%s\\DISK.ID", dir);
+    FILE *f = fopen(id, "rb"); int n = 0;
+    if (f) { if (fscanf(f, "DISK %d", &n) != 1) n = 0; fclose(f); }
+    return n;
+}
+
 /* Copy one disc (an .iso, a .zip holding it, or any file on the disc itself) into dest.
  * Returns 0 on success, 3 if it turned out to be the other disc. */
 static DWORD copy_disc(const char *pick, int disc, const char *dest) {
@@ -150,9 +158,7 @@ static DWORD copy_disc(const char *pick, int disc, const char *dest) {
     }
     /* the files come off a CD read-only; the game writes its settings and saves */
     snprintf(cmd, sizeof cmd, "attrib.exe -R \"%s\\*\" /S /D", dest); run_hidden(cmd);
-    char id[MAX_PATH]; snprintf(id, sizeof id, "%s\\DISK.ID", dest);   /* "DISK 1" / "DISK 2" */
-    FILE *f = fopen(id, "rb"); int n = 0; if (f) { if (fscanf(f, "DISK %d", &n) != 1) n = 0; fclose(f); }
-    if (code == 0 && n != disc) code = 3;
+    if (code == 0 && disc_of(dest) != disc) code = 3;
     return code;
 }
 
@@ -306,6 +312,16 @@ static void v11_report(int rc, int quiet) {
                                   setup_title, MB_OK | MB_ICONWARNING);
 }
 
+/* INSTALL.RES on CD 1 is a zip of the installed game, the executables included */
+static DWORD unpack_install_res(const char *dir) {
+    char cmd[4096];
+    wait_show("Installing...");
+    snprintf(cmd, sizeof cmd, "\"%s\" -xf \"%s\\INSTALL.RES\" -C \"%s\"", tar, dir, dir);
+    DWORD code = run_hidden(cmd);
+    snprintf(cmd, sizeof cmd, "attrib.exe -R \"%s\\*\" /S /D", dir); run_hidden(cmd);
+    return code;
+}
+
 /* ask_cd2: started with /cd2 to add CD 2 to an existing game. */
 void setup_game_folder(const char *dir, int ask_cd2) {
     char probe[MAX_PATH]; snprintf(probe, sizeof probe, "%s\\REL586.EXE", dir);
@@ -346,12 +362,9 @@ void setup_game_folder(const char *dir, int ask_cd2) {
         }
         CreateDirectoryA(dir, NULL);
         DWORD code = copy_disc(pick, 1, dir);
-        char res[MAX_PATH], cmd[4096]; snprintf(res, sizeof res, "%s\\INSTALL.RES", dir);
-        if (code == 0 && file_exists(res)) {   /* INSTALL.RES is a zip of the installed game, the executables included */
-            wait_show("Installing...");
-            snprintf(cmd, sizeof cmd, "\"%s\" -xf \"%s\" -C \"%s\"", tar, res, dir);
-            code = run_hidden(cmd);
-            snprintf(cmd, sizeof cmd, "attrib.exe -R \"%s\\*\" /S /D", dir); run_hidden(cmd);
+        char res[MAX_PATH]; snprintf(res, sizeof res, "%s\\INSTALL.RES", dir);
+        if (code == 0 && file_exists(res)) {
+            code = unpack_install_res(dir);
         }
         wait_hide();
         if (code == 0 && file_exists(probe)) {
@@ -379,4 +392,52 @@ void setup_game_folder(const char *dir, int ask_cd2) {
         if (unattended) die("setup: could not copy the game from %s\n", unattended);
         MessageBoxA(NULL, "That doesn't look like Top Gun: Fire at Will CD 1. Please try again.", setup_title, MB_OK | MB_ICONWARNING);
     }
+}
+
+/* a message to the player (only logged in automated runs); 1 for OK */
+static int tell(UINT flags, const char *text) {
+    lg("setup: %s\n", text);
+    return getenv("TG_HEADLESS") || MessageBoxA(NULL, text, setup_title, flags) == IDOK;
+}
+int setup_copied_discs(const char *dir, const char *app_dir) {
+    char exe[MAX_PATH], ini[MAX_PATH], res[MAX_PATH], cd2[MAX_PATH], cmd[4096], msg[2048], sys[MAX_PATH];
+    snprintf(exe, sizeof exe, "%s\\REL586.EXE", dir);
+    snprintf(ini, sizeof ini, "%s\\TOPGUN.INI", dir);
+    snprintf(res, sizeof res, "%s\\INSTALL.RES", dir);
+    snprintf(cd2, sizeof cd2, "%s\\CD2", dir);
+    GetSystemDirectoryA(sys, sizeof sys);
+    snprintf(tar, sizeof tar, "%s\\tar.exe", sys);
+    if (!file_exists(exe)) {                 /* else unpacked already, or a copy of an installed game */
+        if (!file_exists(res) || disc_of(dir) != 1) {
+            snprintf(msg, sizeof msg, "%s\n\n"
+                     "1. Copy everything on Top Gun: Fire at Will CD 1 into\n    %s\n"
+                     "2. Copy everything on CD 2 into\n    %s\n"
+                     "3. Start topgun.exe again.",
+                     disc_of(dir) == 2 ? "The game folder holds CD 2's files, not CD 1's. Empty it first." : "The game isn't here yet. It has to come from your own CDs.",
+                     dir, cd2);
+            tell(MB_OK | MB_ICONINFORMATION, msg);
+            return 0;
+        }
+        if (disc_of(cd2) != 2) {
+            snprintf(msg, sizeof msg, "CD 2's files are not in\n    %s\n\nWithout them the later theaters have no movies and voices. "
+                     "You can copy them there now or at any later time.\n\nContinue without CD 2?", cd2);
+            if (!tell(MB_OKCANCEL | MB_ICONINFORMATION, msg)) return 0;
+        }
+        /* the files may have come off the CD read-only; the game writes its settings and saves */
+        snprintf(cmd, sizeof cmd, "attrib.exe -R \"%s\\*\" /S /D", dir); run_hidden(cmd);
+        DWORD code = unpack_install_res(dir);
+        wait_hide();
+        if (code || !file_exists(exe)) {
+            lg("setup: unpacking %s failed (code %lu)\n", res, code);
+            DeleteFileA(exe);                /* so the next start tries again */
+            tell(MB_OK | MB_ICONERROR, "The game could not be unpacked. Is there enough free space, and can this folder be written to? "
+                 "If CD 1 was not copied completely, copy it again. The details are in " SETUP_LOG ".");
+            return 0;
+        }
+        write_topgun_ini(dir);
+    } else if (!file_exists(ini)) write_topgun_ini(dir);
+    char v11[MAX_PATH] = "";
+    if ((find_v11(app_dir, v11, sizeof v11) || find_v11(dir, v11, sizeof v11)) && file_size(exe) == V10_SIZE)
+        v11_report(apply_v11(dir, v11), getenv("TG_HEADLESS") != NULL);
+    return 1;
 }
