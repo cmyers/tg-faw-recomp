@@ -1,13 +1,17 @@
 # Builds the installer from the source in this repository. It contains no game files, so none are
-# needed here. A version tag also makes a draft Release; nothing is published by itself.
+# needed here. To release: Actions > Installer > Run workflow, on main, with the version. That makes
+# a draft Release; nothing is public until the draft is published by hand, which also makes the tag.
 name: Installer
 
 on:
   push:
     branches: ['**']
-    tags: ['*']
     paths-ignore: ['**.md']
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to draft a Release for, such as 0.6.5 (empty: only build)'
+        type: string
 
 permissions:
   contents: read
@@ -20,7 +24,20 @@ env:
   INNO_SHA256: 8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0
 
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        if: inputs.version != ''
+      - name: Check the version
+        if: inputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: bash recomp/draft_release.sh check "$VERSION"
+
   programs:
+    needs: check
     runs-on: ubuntu-latest
     container: ubuntu:26.04
     steps:
@@ -92,11 +109,12 @@ jobs:
             SHA256SUMS.txt
 
   sources:
-    if: startsWith(github.ref, 'refs/tags/')
+    needs: check
+    if: inputs.version != ''
     uses: ./.github/workflows/compiler-sources.yml
 
   draft-release:
-    if: startsWith(github.ref, 'refs/tags/')
+    if: inputs.version != ''
     needs: [installer, sources]
     runs-on: ubuntu-latest
     permissions:
@@ -104,6 +122,9 @@ jobs:
       id-token: write
       attestations: write
     steps:
+      - uses: actions/checkout@v7
+        with:
+          path: source
       - uses: actions/download-artifact@v8
         with:
           name: installer
@@ -117,7 +138,9 @@ jobs:
       - name: Draft the Release
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
         run: |
-          mv compiler-sources.zip "compiler-sources-$GITHUB_REF_NAME.zip"
-          sha256sum "compiler-sources-$GITHUB_REF_NAME.zip" >> SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --title "$GITHUB_REF_NAME" --notes "" TopGunFireAtWill-*.exe "compiler-sources-$GITHUB_REF_NAME.zip" SHA256SUMS.txt
+          mv compiler-sources.zip "compiler-sources-$VERSION.zip"
+          sed -i "s/\r$//" SHA256SUMS.txt
+          sha256sum "compiler-sources-$VERSION.zip" >> SHA256SUMS.txt
+          bash source/recomp/draft_release.sh make "$VERSION" TopGunFireAtWill-*.exe "compiler-sources-$VERSION.zip" SHA256SUMS.txt

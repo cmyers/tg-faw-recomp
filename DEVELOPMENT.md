@@ -33,9 +33,11 @@ from PowerShell (Git Bash mangles `/mnt` paths).
   Run `recomp\regress\instsmoke.ps1` before every installer.
 - On GitHub: `.github/workflows/installer.yml` does all of the above on every push, with fixed
   versions of WinLibs, TinyCC and Inno Setup, and keeps the installer as the run's `installer`
-  artifact. A tag also makes a draft Release with a build attestation and the bundled compilers'
-  source code (`recomp/compiler_sources.sh`, pinned in `compiler_sources.txt`); publishing it is
-  a manual step. No game files are on GitHub, so the regression tests still run locally.
+  artifact. No game files are on GitHub, so the regression tests still run locally.
+- Release: raise `AppVersion` in `recomp/installer/topgun_rc.iss` on main, then on GitHub choose
+  Actions > Installer > Run workflow and enter that version. This makes a draft Release with the
+  installer, a build attestation and the bundled compilers' source code (`recomp/compiler_sources.sh`,
+  pinned in `compiler_sources.txt`). Check the draft and publish it by hand; that makes the tag.
 
 Build flags: -Wall -Wextra -Wno-format-truncation (snprintf into fixed buffers is intended).
 build.sh uses -flto; build_dist.sh must not: with LTO, topgun.exe's exports to game.dll broke.

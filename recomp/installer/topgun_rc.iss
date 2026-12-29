@@ -11,7 +11,7 @@
 ; ISCC.exe topgun_rc.iss (writes TopGunFireAtWill-Recompiled-Setup.exe there), then delete tgrc_dist\.
 
 #define AppName "Top Gun: Fire at Will (Recompiled)"
-#define AppVersion "0.6.4"
+#define AppVersion "0.6.5"
 #define ShortName "Top Gun - Fire at Will"
 #define Dist "..\..\..\tgrc_dist"
 
