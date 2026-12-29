@@ -59,6 +59,11 @@ Exception, plus the licences of binutils, MinGW-w64 and the libraries gcc uses) 
 (LGPL 2.1), so that the game can be recompiled on the player's PC. Their licences are installed
 with them, and the source code of the exact versions shipped is attached to each GitHub Release.
 
+## AI assistance
+
+This project was implemented with Claude, an AI assistant made by Anthropic. Claude wrote much of
+the code and documentation, under the author's direction and testing.
+
 ## Licence
 
 The code in this repository is released under the MIT License (see [LICENSE](LICENSE)).
