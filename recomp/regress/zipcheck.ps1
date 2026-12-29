@@ -47,13 +47,20 @@ if (-not $Cd1) {
 } else {
     robocopy $Cd1 $game /E /R:0 /W:0 /NFL /NDL /NJH /NJS /NP | Out-Null
     robocopy $Cd2 "$game\CD2" /E /R:0 /W:0 /NFL /NDL /NJH /NJS /NP | Out-Null
-    # the flight route of instsmoke.ps1, from the very first start
+    # the first start, as the player would do it (TG_LOG would send both programs' logs to one file)
+    $env:TG_SECONDS = "5"; $t = Get-Date
+    Start-Game
+    "first start: exit $code after $([int]((Get-Date) - $t).TotalSeconds) s"
+    Check "game.dll built with gcc" ((Test-Path "$app\game.dll") -and $log -match "compiled with gcc")
+    if (-not (Test-Path "$app\game.dll")) { $log }
+    $built = (Get-Item "$app\game.dll" -ErrorAction SilentlyContinue).LastWriteTime
+    # the second: the flight route of instsmoke.ps1
     $env:TG_SECONDS = "40"; $env:TG_FPS = "60"; $env:TG_SHOTS = "1"; $env:TG_LOG = "$app\run.log"
     $env:TG_KEYS = "8:0x01:0.1;12:0x01:0.1;32:0x48:2"
     $env:TG_INPUT = "15:300,270,0;15.3:320,275,0;15.6:320,275,1;15.9:320,275,0;19:470,240,0;19.4:478,240,0;19.7:478,240,1;20.0:478,240,0;25:540,455,0;25.4:545,460,0;25.7:545,460,1;26.0:545,460,0"
     Start-Game
     "topgun.exe: exit $code; REL586.EXE $((Get-Item "$game\REL586.EXE" -ErrorAction SilentlyContinue).Length) bytes; screenshots $((Get-ChildItem "$app\shots" -ErrorAction SilentlyContinue).Count)"
-    Check "game.dll built with gcc" ((Test-Path "$app\game.dll") -and "$log $(Get-Content -Raw "$app\run.log")" -match "compiled with gcc")
+    Check "game.dll not built again" ((Get-Item "$app\game.dll" -ErrorAction SilentlyContinue).LastWriteTime -eq $built)
     Check "EXIT label" (Test-Path "$game\TOPGUN_TGVM.RES")
     Check "TOPGUN.INI written" (Test-Path "$game\TOPGUN.INI")
     Select-String -Path "$app\run.log" -Pattern "perf t=35|stop:|crash|no recompiled" | ForEach-Object { $_.Line.Substring(0, [Math]::Min(140, $_.Line.Length)) }
