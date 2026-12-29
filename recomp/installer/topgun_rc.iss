@@ -20,6 +20,7 @@ AppId={{69E0B825-954D-4BAC-B832-C262C6A7E7B0}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher=Unofficial Windows port
+VersionInfoVersion={#AppVersion}
 DefaultDirName={autopf}\Top Gun Fire at Will Recompiled
 ; no colon: the Start menu folder is a folder name
 DefaultGroupName={#ShortName} (Recompiled)

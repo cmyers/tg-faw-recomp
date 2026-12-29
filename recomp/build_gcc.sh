@@ -1,18 +1,26 @@
 #!/bin/bash
 # Trim a WinLibs MinGW-w64 gcc (https://winlibs.com, x86_64 posix seh UCRT, without LLVM) to what
-# tgsetup.exe needs to build game.dll, for the recompiled game's installer (run in WSL).
-#   recomp/build_gcc.sh MINGW64_DIR OUTDIR GEN_DIR INCLUDE_DIR
-# MINGW64_DIR: the unpacked archive's mingw64 folder; OUTDIR must be on a Windows drive (/mnt/...).
+# tgsetup.exe needs to build game.dll, for the recompiled game's installer.
+#   recomp/build_gcc.sh MINGW64_DIR OUTDIR                      copies the files in gcc_files.txt
+#   recomp/build_gcc.sh MINGW64_DIR OUTDIR GEN_DIR INCLUDE_DIR  works the list out again (WSL only)
+# MINGW64_DIR: the unpacked archive's mingw64 folder. The first form needs no Windows and no game,
+# so it also runs on GitHub (.github/workflows/installer.yml).
+# The second form is for a new WinLibs version: it rewrites gcc_files.txt; OUTDIR must then be on
+# a Windows drive (/mnt/...).
 # GEN_DIR: any tgrc output folder (gen_*.c, funcs.h) and INCLUDE_DIR the folder with rt.h: the
 # headers they include are found by running the Windows gcc on them with -H (WSL interop), and the
 # libraries a game.dll link uses by -Wl,--trace. Everything else (C++, Fortran, the Windows SDK
 # headers, gdb, docs) is left out. The licences go along in OUTDIR/licenses.
 set -e
 W="$1"; OUT="$2"; GEN="$3"; INC="$4"
-[ -x "$W/bin/gcc.exe" ] && [ -n "$OUT" ] && [ -d "$GEN" ] && [ -f "$INC/rt.h" ] || { echo "usage: build_gcc.sh MINGW64_DIR OUTDIR GEN_DIR INCLUDE_DIR"; exit 1; }
+LIST="$(cd "$(dirname "$0")" && pwd -P)/gcc_files.txt"
+[ -f "$W/bin/gcc.exe" ] && [ -n "$OUT" ] && { [ -z "$GEN" ] || { [ -d "$GEN" ] && [ -f "$INC/rt.h" ]; }; } || { echo "usage: build_gcc.sh MINGW64_DIR OUTDIR [GEN_DIR INCLUDE_DIR]"; exit 1; }
 VER=$(ls "$W/lib/gcc/x86_64-w64-mingw32")
 rm -rf "$OUT"; mkdir -p "$OUT"
 copy() { for f in "$@"; do mkdir -p "$OUT/$(dirname "$f")"; cp -p "$W/$f" "$OUT/$f"; done; }
+if [ -z "$GEN" ]; then
+while read -r f; do case "$f" in ""|"#"*) ;; *) copy "$f";; esac; done < "$LIST"
+else
 # DLLs a program needs from bin/, recursively
 deps() { x86_64-w64-mingw32-objdump -p "$1" 2>/dev/null | sed -n 's/^\s*DLL Name: //p' | while read d; do [ -f "$W/bin/$d" ] && echo "$d"; done; }
 need_dlls() {
@@ -24,11 +32,9 @@ need_dlls() {
     echo $seen
 }
 LX="libexec/gcc/x86_64-w64-mingw32/$VER"
-PROGS="bin/gcc.exe bin/as.exe bin/ld.exe bin/ld.bfd.exe $LX/cc1.exe $LX/collect2.exe $LX/liblto_plugin.dll $LX/lto-wrapper.exe"
+PROGS="bin/gcc.exe x86_64-w64-mingw32/bin/as.exe x86_64-w64-mingw32/bin/ld.exe $LX/cc1.exe $LX/collect2.exe $LX/liblto_plugin.dll"
 copy $PROGS
 for d in $(need_dlls $PROGS); do copy "bin/$d"; done
-# gcc also looks for as/ld next to its target folder
-for t in as.exe ld.exe ld.bfd.exe; do [ -f "$W/x86_64-w64-mingw32/bin/$t" ] && copy "x86_64-w64-mingw32/bin/$t"; done
 # headers: what the generated code includes
 WIN() { wslpath -w "$1"; }
 # through cmd.exe: started directly by WSL interop, gcc.exe cannot find its own cc1
@@ -55,13 +61,14 @@ while read -r l; do
     rel=$(realpath --relative-to="$(realpath "$W")" "$(realpath "$(wslpath -u "$l")")"); case "$rel" in ../*) continue;; esac
     copy "$rel"
 done < "$TMPD/libs.txt"
+{ sed -n "/^#/p" "$LIST"; ( cd "$OUT" && find . -type f | sed "s|^\./||" | LC_ALL=C sort ); } > "$LIST.new"; mv "$LIST.new" "$LIST"
+fi
 # licences (WinLibs ships none): the GNU texts from this system, the GCC runtime exception from
 # its gcc copyright file, and where the sources of these exact versions are (version_info.txt)
 mkdir -p "$OUT/licenses"
 for l in GPL-3 LGPL-3 LGPL-2.1; do cp /usr/share/common-licenses/$l "$OUT/licenses/$l.txt"; done
 CR=$(ls /usr/share/doc/gcc-*-base/copyright | head -1)
 sed -n '/^GCC RUNTIME LIBRARY EXCEPTION/,/^requirements of the license of GCC\./p' "$CR" > "$OUT/licenses/GCC-RUNTIME-LIBRARY-EXCEPTION.txt"
-cp "$W/version_info.txt" "$OUT/" 2>/dev/null || true
 cat > "$OUT/SOURCE.txt" <<EOF
 MinGW-w64 GCC $VER from WinLibs (https://winlibs.com, https://github.com/brechtsanders/winlibs_mingw;
 the exact versions are in version_info.txt), trimmed to what building game.dll needs: the gcc
@@ -79,5 +86,5 @@ MPC https://www.multiprecision.org/  ISL https://libisl.sourceforge.io/  zlib ht
 zstd https://github.com/facebook/zstd  libiconv https://www.gnu.org/software/libiconv/
 WinLibs build scripts: https://github.com/brechtsanders/winlibs_mingw
 EOF
-cd /; [ -n "$KEEP" ] || rm -rf "$TMPD"
+cd /; [ -n "$KEEP" ] || [ -z "$TMPD" ] || rm -rf "$TMPD"
 du -sh "$OUT"; find "$OUT" -type f | wc -l

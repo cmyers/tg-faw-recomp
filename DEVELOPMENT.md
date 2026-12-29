@@ -24,12 +24,17 @@ from PowerShell (Git Bash mangles `/mnt` paths).
   tests) or `~/rc/tgrc_game.exe`. `NOGEN=1` relinks the runtime only. The generated C is a
   translation of the game and never goes into the repository.
 - Installer contents: `bash recomp/build_tcc.sh OUT` (TinyCC from source),
-  `bash recomp/build_gcc.sh MINGW64 OUT GEN INC` (a WinLibs MinGW-w64 gcc trimmed to what
-  game.dll needs), then `TCC=.. GCC=.. bash recomp/build_dist.sh` writes `tgrc_dist/` next to
+  `bash recomp/build_gcc.sh MINGW64 OUT` (a WinLibs MinGW-w64 gcc trimmed to the files in
+  `recomp/gcc_files.txt`; with `GEN INC` added it works that list out again, for a new WinLibs
+  version), then `TCC=.. GCC=.. bash recomp/build_dist.sh` writes `tgrc_dist/` next to
   the repository (topgun.exe, tgsetup.exe, tgrc.exe, fixes.txt, include/rt.h, libtopgun.a,
   topgun.def, gcc/, tcc/).
 - Installer: `ISCC.exe recomp\installer\topgun_rc.iss` (Inno Setup 7), then delete `tgrc_dist\`.
   Run `recomp\regress\instsmoke.ps1` before every installer.
+- On GitHub: `.github/workflows/installer.yml` does all of the above on every push, with fixed
+  versions of WinLibs, TinyCC and Inno Setup, and keeps the installer as the run's `installer`
+  artifact. A tag also makes a draft Release with a build attestation; publishing it is a manual
+  step. No game files are on GitHub, so the regression tests still run locally.
 
 Build flags: -Wall -Wextra -Wno-format-truncation (snprintf into fixed buffers is intended).
 build.sh uses -flto; build_dist.sh must not: with LTO, topgun.exe's exports to game.dll broke.
@@ -228,7 +233,7 @@ interpreter), tgrc.exe + fixes.txt + include\rt.h, a trimmed MinGW gcc
 (gcc\) and TinyCC (tcc\, fallback). At install tgsetup recompiles the player's REL586.EXE in
 %TEMP% and builds game.dll (gcc -O1, ~45 s); the C is deleted. topgun.exe rebuilds game.dll
 itself if REL586.EXE changes. An installed REL586.EXE can stand in for CD 1.
-Build: `recomp/build_tcc.sh OUT`, `recomp/build_gcc.sh MINGW64 OUT GEN INC` (WinLibs zip),
+Build: `recomp/build_tcc.sh OUT`, `recomp/build_gcc.sh MINGW64 OUT` (WinLibs zip),
 `TCC=.. GCC=.. recomp/build_dist.sh` (-> root tgrc_dist\), `ISCC recomp\installer\topgun_rc.iss`,
 then delete tgrc_dist\. Test tgsetup.exe directly with TG_HEADLESS=1 (no window), never the
 Inno setup silently.

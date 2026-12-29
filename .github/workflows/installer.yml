@@ -1,0 +1,113 @@
+# Builds the installer from the source in this repository. It contains no game files, so none are
+# needed here. A version tag also makes a draft Release; nothing is published by itself.
+name: Installer
+
+on:
+  push:
+    branches: ['**']
+    tags: ['*']
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  TCCREV: 772dc70df00f53461c526dddca42b63d1b7148c7
+  WINLIBS_URL: https://github.com/brechtsanders/winlibs_mingw/releases/download/16.2.0posix-23.1.3-14.0.0-ucrt-r3/winlibs-x86_64-posix-seh-gcc-16.2.0-mingw-w64ucrt-14.0.0-r3.zip
+  WINLIBS_SHA256: 3c69305081e4a647144339a936244fcf7d3d9e558319e1ad7be2cd2886d4b6a1
+  INNO_URL: https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe
+  INNO_SHA256: 8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0
+
+jobs:
+  programs:
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    steps:
+      - name: Install the compilers
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl gcc git libc6-dev mingw-w64-x86-64-dev gcc-mingw-w64-x86-64-win32 unzip
+      - uses: actions/checkout@v7
+        with:
+          path: source
+      - name: Build
+        run: |
+          curl -fsSL --retry 3 -o /tmp/winlibs.zip "$WINLIBS_URL"
+          echo "$WINLIBS_SHA256  /tmp/winlibs.zip" | sha256sum -c
+          unzip -q /tmp/winlibs.zip -d /tmp/winlibs
+          bash source/recomp/build_gcc.sh /tmp/winlibs/mingw64 /tmp/gcc
+          bash source/recomp/build_tcc.sh /tmp/tcc
+          GCC=/tmp/gcc TCC=/tmp/tcc bash source/recomp/build_dist.sh "$PWD/tgrc_dist"
+          cd tgrc_dist && find . -type f -exec sha256sum {} + | sort -k2
+          # the programs' code and data without the build time in their headers, to compare builds
+          for f in topgun.exe tgsetup.exe tgrc.exe tcc/tcc.exe; do for s in .text .data .rdata; do
+            x86_64-w64-mingw32-objcopy -O binary -j $s $f /tmp/section
+            echo "$(sha256sum < /tmp/section | cut -c1-64) $f $s"
+          done; done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tgrc_dist
+          path: tgrc_dist
+          retention-days: 7
+
+  installer:
+    needs: programs
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: source
+      - uses: actions/download-artifact@v8
+        with:
+          name: tgrc_dist
+          path: tgrc_dist
+      - name: Check that both bundled compilers can build a DLL
+        shell: pwsh
+        run: |
+          $d = "$PWD\tgrc_dist"
+          Set-Content t.c "#include <math.h>`n#include <string.h>`n__declspec(dllexport) double f(double x, void *d, const void *s, unsigned n) { memcpy(d, s, n); return sin(x) + sqrt(x); }"
+          $env:PATH = "$d\gcc\bin;$env:SystemRoot\System32"   # as tgsetup.exe does
+          & "$d\gcc\bin\gcc.exe" -O1 -shared -static-libgcc -s -o t_gcc.dll t.c "$d\libtopgun.a"
+          if ($LASTEXITCODE) { throw "gcc failed" }
+          & "$d\tcc\tcc.exe" -shared -o t_tcc.dll t.c "$d\topgun.def"
+          if ($LASTEXITCODE) { throw "tcc failed" }
+          Get-Item t_gcc.dll, t_tcc.dll
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          curl.exe -fsSL --retry 3 -o inno.exe $env:INNO_URL
+          if ((Get-FileHash inno.exe).Hash -ne $env:INNO_SHA256) { throw "Inno Setup: wrong checksum" }
+          Start-Process -Wait .\inno.exe "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$PWD\inno`""
+          & "$PWD\inno\ISCC.exe" source\recomp\installer\topgun_rc.iss
+          if ($LASTEXITCODE) { throw "ISCC failed" }
+          Get-ChildItem TopGunFireAtWill-*.exe | ForEach-Object {
+            "$((Get-FileHash $_).Hash.ToLower())  $($_.Name)" | Tee-Object -Append SHA256SUMS.txt
+          }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer
+          path: |
+            TopGunFireAtWill-*.exe
+            SHA256SUMS.txt
+
+  draft-release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: installer
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: installer
+      # a public record that this file was built here from this commit
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: TopGunFireAtWill-*.exe
+      - name: Draft the Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --title "$GITHUB_REF_NAME" --notes "" TopGunFireAtWill-*.exe SHA256SUMS.txt
